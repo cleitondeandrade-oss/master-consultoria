@@ -112,6 +112,8 @@ function supaApi() {
       const [summary, items, sales] = await Promise.all([all('commission_summary', id), all('commission_items', id), all('sales_items', id)]);
       return { summary: summary.sort((a, b) => a.sort - b.sort), items: items.sort((a, b) => a.sort - b.sort), sales };
     },
+    validation: async (id) => ok(await sb.from('period_validations').select('*').eq('period_id', id).maybeSingle()),
+    setValidation: async (periodId, clientId, status, note) => ok(await sb.from('period_validations').upsert({ period_id: periodId, client_id: clientId, status, note }, { onConflict: 'period_id' })),
     setDesc: async (id, v) => ok(await sb.from('commission_summary').update({ desc_retornos: v }).eq('id', id)),
     setPublished: async (id, v) => ok(await sb.from('periods').update({ published: v }).eq('id', id)),
     deletePeriod: async (id) => ok(await sb.from('periods').delete().eq('id', id)),
@@ -152,6 +154,8 @@ function demoApi(db) {
       const p = db.periods.find((x) => x.id === id);
       return p && mine(p.client_id) ? p.data : { summary: [], items: [], sales: [] };
     },
+    async validation(id) { const p = db.periods.find((x) => x.id === id); return p && mine(p.client_id) ? p.validation || null : null; },
+    async setValidation(id, clientId, status, note) { db.periods.find((x) => x.id === id).validation = { status, note, validated_at: new Date().toISOString() }; },
     async setDesc(id, v) { for (const p of db.periods) for (const r of p.data.summary) if (r.id === id) r.desc_retornos = v; },
     async setPublished(id, v) { db.periods.find((p) => p.id === id).published = v; },
     async deletePeriod(id) { db.periods = db.periods.filter((p) => p.id !== id); },
@@ -208,6 +212,7 @@ async function loadClient() {
 }
 async function loadPeriod() {
   st.data = st.periodId ? await api.periodData(st.periodId) : null;
+  st.valid = st.periodId ? await api.validation(st.periodId) : null;
   st.person = '';
   await render();
 }
@@ -284,6 +289,8 @@ function panelHtml(admin) {
     <button class="light" onclick="togglePub()">${period.published ? 'Ocultar do cliente' : 'Publicar para o cliente'}</button>
     <button class="danger" onclick="delPeriod()">Excluir período</button></div>`;
 
+  if (admin) h += validHtml(true);
+
   h += `<div class="kpis">
     <div class="kpi"><div class="l">Faturamento</div><div class="v">${brl(fat)}</div><div class="s">${sales.length} linhas de venda</div></div>
     <div class="kpi"><div class="l">Custo</div><div class="v">${brl(custo)}</div><div class="s">${pct(custo / fat)} do faturamento</div></div>
@@ -322,7 +329,31 @@ function panelHtml(admin) {
   const top = Object.values(byCode).sort((a, b) => b.v - a.v).slice(0, 15);
   h += `<div class="card"><h2>15 itens mais vendidos</h2><div class="scroll"><table><thead><tr><th class="t">Item</th><th>Qtd.</th><th>Venda</th><th>Custo</th><th>Margem</th></tr></thead><tbody>` +
     top.map((t) => `<tr><td class="t">${esc(t.code)} · ${esc(t.d)}</td><td>${num(t.q)}</td><td>${brl(t.v)}</td><td>${brl(t.c)}</td><td>${brl(t.v - t.c)}</td></tr>`).join('') + '</tbody></table></div></div>';
+  if (!admin) h += validHtml(false);
   return h;
+}
+
+function validHtml(admin) {
+  const v = st.valid;
+  const when = v ? new Date(v.validated_at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';
+  let status;
+  if (!v) status = `<div class="msg info">${admin ? 'Aguardando a validação do cliente.' : 'Confira as informações deste período e valide abaixo.'}</div>`;
+  else if (v.status === 'ok') status = `<div class="msg ok"><b>Validado como OK</b> ${admin ? 'pelo cliente ' : ''}em ${esc(when)}.</div>`;
+  else status = `<div class="msg err"><b>Marcado como INCONFORME</b> ${admin ? 'pelo cliente ' : ''}em ${esc(when)}.${v.note ? ' Motivo: ' + esc(v.note) : ''}</div>`;
+  const buttons = admin ? '' : `<div class="row" style="margin:0"><button style="background:var(--green)" onclick="validate('ok')">OK, está conforme</button>
+    <button class="danger" onclick="validate('inconforme')">Inconforme</button>${v ? '<span class="mute">Você pode alterar a sua resposta.</span>' : ''}</div>`;
+  return `<div class="card"><h2>Validação do período</h2>${status}${buttons}</div>`;
+}
+async function validate(status) {
+  let note = null;
+  if (status === 'inconforme') {
+    note = prompt('Descreva o que está inconforme:');
+    if (note === null) return;
+    note = note.trim().slice(0, 1000) || null;
+  }
+  try { await api.setValidation(st.periodId, st.clientId, status, note); st.valid = await api.validation(st.periodId); flash('ok', 'Resposta registrada.'); }
+  catch (e) { flash('err', e.message); }
+  await render();
 }
 
 async function saveDesc(id, v) {

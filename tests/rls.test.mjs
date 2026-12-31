@@ -21,6 +21,7 @@ await db.exec(`
   grant usage on schema public to anon, authenticated;
 `);
 await db.exec(fs.readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'));
+await db.exec(fs.readFileSync(new URL('../supabase/validacao.sql', import.meta.url), 'utf8'));
 
 const one = async (sql, params) => (await db.query(sql, params)).rows[0];
 const signup = async (email, code) =>
@@ -96,6 +97,21 @@ check('admin altera desc. retornos', (await changed(admin, `update public.commis
 check('admin cria convite', (await changed(admin, `insert into public.invites (code, role, client_id) values ('NOVO', 'client', '${B}')`)) === 1);
 const cross = await as(admin, `insert into public.sales_items (period_id, client_id, seller, code) select p.id, '${B}', 'x', '1' from public.periods p where p.client_id = '${A}' limit 1`);
 check('linha nao pode apontar para periodo de outro cliente', !!cross.error);
+
+// Validacao do periodo pelo cliente
+const pA = (await one(`select id from public.periods where client_id = $1 and published`, [A])).id;
+const pB = (await one(`select id from public.periods where client_id = $1`, [B])).id;
+const up = (p, c, s) => `insert into public.period_validations (period_id, client_id, status, note, validated_by) values ('${p}', '${c}', '${s}', 'nota', '${admin}') on conflict (period_id) do update set status = excluded.status, note = excluded.note`;
+check('cliente A valida o proprio periodo', (await changed(ua, up(pA, A, 'inconforme'))) === 1);
+check('cliente A troca a resposta para OK', (await changed(ua, up(pA, A, 'ok'))) === 1);
+const v = await one(`select status, validated_by from public.period_validations where period_id = $1`, [pA]);
+check('banco grava quem validou (nao aceita autor falso)', v.status === 'ok' && v.validated_by === ua);
+check('cliente A nao valida periodo de B', (await changed(ua, up(pB, B, 'ok'))) === 0);
+check('cliente A nao valida periodo oculto', (await changed(ua, up(hidden, A, 'ok'))) === 0);
+check('cliente B nao ve a validacao de A', (await count(ub, 'period_validations')) === 0);
+check('cliente B nao altera a validacao de A', (await changed(ub, `update public.period_validations set status = 'inconforme'`)) === 0);
+check('admin ve a validacao', (await count(admin, 'period_validations')) === 1);
+check('status invalido e recusado', (await changed(ua, up(pA, A, 'talvez'))) === 0);
 
 // Carga real (se existir): o seed gerado pela planilha entra sem erro.
 const seed = new URL('../dados-demo/seed.sql', import.meta.url);
