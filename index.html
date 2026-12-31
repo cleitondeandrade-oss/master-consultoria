@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Master Consultoria</title>
+<style>
+  :root { --navy:#10233f; --blue:#1f5fbf; --bg:#f3f5f9; --line:#dfe4ec; --ink:#1b2430; --mute:#64708a; --green:#17794a; --red:#b3261e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: "Segoe UI", Arial, sans-serif; background:var(--bg); color:var(--ink); font-size:15px; }
+  header { background:var(--navy); color:#fff; padding:14px 24px; display:flex; align-items:center; gap:16px; flex-wrap:wrap; }
+  header .brand { font-weight:700; font-size:18px; letter-spacing:.3px; }
+  header .brand span { color:#8fb8ff; font-weight:400; }
+  header .who { margin-left:auto; font-size:13px; color:#c9d6ea; display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  main { max-width:1180px; margin:0 auto; padding:24px; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:10px; padding:18px; margin-bottom:18px; }
+  .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:14px; margin-bottom:18px; }
+  .kpi { background:#fff; border:1px solid var(--line); border-radius:10px; padding:16px; }
+  .kpi .l { color:var(--mute); font-size:12.5px; text-transform:uppercase; letter-spacing:.4px; }
+  .kpi .v { font-size:23px; font-weight:700; margin-top:6px; }
+  .kpi .s { color:var(--mute); font-size:12.5px; margin-top:2px; }
+  .scroll { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; }
+  th, td { padding:9px 10px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap; }
+  th { font-size:12.5px; color:var(--mute); text-transform:uppercase; letter-spacing:.3px; }
+  th:first-child, td:first-child, td.t, th.t { text-align:left; }
+  td.t { white-space:normal; }
+  tfoot td { font-weight:700; border-top:2px solid var(--navy); border-bottom:0; }
+  .tag { display:inline-block; font-size:11.5px; padding:2px 8px; border-radius:20px; background:#e8eefb; color:var(--blue); margin-left:6px; }
+  .tag.off { background:#f1f1f1; color:var(--mute); }
+  .bar { height:8px; background:#e8eefb; border-radius:4px; min-width:90px; }
+  .bar i { display:block; height:8px; background:var(--blue); border-radius:4px; }
+  button, select, input { font:inherit; }
+  button { background:var(--blue); color:#fff; border:0; border-radius:7px; padding:9px 16px; cursor:pointer; }
+  button.ghost { background:transparent; color:inherit; border:1px solid currentColor; padding:6px 12px; }
+  button.light { background:#fff; color:var(--blue); border:1px solid var(--blue); }
+  button.danger { background:#fff; color:var(--red); border:1px solid var(--red); }
+  button:disabled { opacity:.5; cursor:default; }
+  select, input[type=text], input[type=email], input[type=password], input[type=number] { border:1px solid #c5ccd9; border-radius:7px; padding:8px 10px; background:#fff; }
+  input.num { width:110px; text-align:right; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:16px; }
+  .tabs { display:flex; gap:6px; margin-bottom:18px; flex-wrap:wrap; }
+  .tabs button { background:#fff; color:var(--ink); border:1px solid var(--line); }
+  .tabs button.on { background:var(--navy); color:#fff; border-color:var(--navy); }
+  .login { max-width:400px; margin:60px auto; }
+  .login label { display:block; font-size:13px; color:var(--mute); margin:12px 0 4px; }
+  .login input { width:100%; }
+  .login button { width:100%; margin-top:18px; }
+  .link { background:none; color:var(--blue); padding:0; margin-top:14px; width:auto !important; text-decoration:underline; }
+  .msg { padding:10px 12px; border-radius:7px; margin:12px 0; font-size:14px; }
+  .msg.err { background:#fdecea; color:var(--red); }
+  .msg.ok { background:#e6f4ec; color:var(--green); }
+  .msg.info { background:#fff6da; color:#6b5200; }
+  .mute { color:var(--mute); font-size:13px; }
+  code { background:#eef1f6; padding:2px 6px; border-radius:4px; font-size:14px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+
+<script src="config.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<script src="parse.js"></script>
+<script>
+'use strict';
+const CFG = window.MASTER_CONFIG || {};
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const brl = (n) => Number(n || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+const num = (n) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+const pct = (n) => (isFinite(n) ? (n * 100).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + '%' : '-');
+const sum = (a, f) => a.reduce((t, x) => t + Number(f(x) || 0), 0);
+
+/* ---------- Dados: Supabase (producao) ---------- */
+function supaApi() {
+  const sb = supabase.createClient(CFG.supabaseUrl, CFG.supabaseKey);
+  const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+  const all = async (table, periodId) => {
+    let out = [];
+    for (let from = 0; ; from += 1000) {
+      const rows = ok(await sb.from(table).select('*').eq('period_id', periodId).order('id').range(from, from + 999));
+      out = out.concat(rows);
+      if (rows.length < 1000) return out;
+    }
+  };
+  const chunks = async (table, rows) => { for (let i = 0; i < rows.length; i += 500) ok(await sb.from(table).insert(rows.slice(i, i + 500))); };
+  return {
+    demo: false,
+    async session() {
+      const { data } = await sb.auth.getSession();
+      if (!data.session) return null;
+      const u = data.session.user;
+      const { data: p } = await sb.from('profiles').select('role, client_id, clients(name)').eq('user_id', u.id).maybeSingle();
+      if (!p) return { email: u.email, role: null };
+      return { email: u.email, role: p.role, clientId: p.client_id, clientName: p.clients ? p.clients.name : null };
+    },
+    async signIn(email, password) {
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) throw new Error('E-mail ou senha incorretos, ou e-mail ainda não confirmado.');
+    },
+    async signUp(email, password, code) {
+      const { data, error } = await sb.auth.signUp({ email, password, options: { data: { invite_code: code.trim() }, emailRedirectTo: location.origin + location.pathname } });
+      if (error) throw new Error(/database error|convite/i.test(error.message) ? 'Código de convite inválido ou já utilizado.' : error.message);
+      return !!data.session;
+    },
+    signOut: () => sb.auth.signOut(),
+    clients: async () => ok(await sb.from('clients').select('id, name').order('name')),
+    periods: async (clientId) => ok(await sb.from('periods').select('*').eq('client_id', clientId).order('end_date', { ascending: false })),
+    async periodData(id) {
+      const [summary, items, sales] = await Promise.all([all('commission_summary', id), all('commission_items', id), all('sales_items', id)]);
+      return { summary: summary.sort((a, b) => a.sort - b.sort), items: items.sort((a, b) => a.sort - b.sort), sales };
+    },
+    setDesc: async (id, v) => ok(await sb.from('commission_summary').update({ desc_retornos: v }).eq('id', id)),
+    setPublished: async (id, v) => ok(await sb.from('periods').update({ published: v }).eq('id', id)),
+    deletePeriod: async (id) => ok(await sb.from('periods').delete().eq('id', id)),
+    async importPeriod(clientId, d) {
+      ok(await sb.from('periods').delete().eq('client_id', clientId).eq('label', d.label));
+      const p = ok(await sb.from('periods').insert({ client_id: clientId, label: d.label, start_date: d.start, end_date: d.end }).select().single());
+      const tag = (r) => ({ ...r, period_id: p.id, client_id: clientId });
+      try {
+        await chunks('commission_summary', d.summary.map(tag));
+        await chunks('commission_items', d.items.map(tag));
+        await chunks('sales_items', d.sales.map(tag));
+      } catch (e) { await sb.from('periods').delete().eq('id', p.id); throw e; }
+    },
+    addClient: async (name) => ok(await sb.from('clients').insert({ name })),
+    invites: async () => ok(await sb.from('invites').select('*').order('created_at', { ascending: false })),
+    addInvite: async (clientId, code) => ok(await sb.from('invites').insert({ code, client_id: clientId, role: 'client' })),
+    users: async () => ok(await sb.from('profiles').select('email, role, client_id').order('created_at')),
+  };
+}
+
+/* ---------- Dados: demonstracao local (sem banco) ---------- */
+function demoApi(db) {
+  let me = null;
+  let seq = 1e6;
+  const mine = (clientId) => me && (me.role === 'admin' || me.clientId === clientId);
+  return {
+    demo: true,
+    demoClients: () => db.clients,
+    session: async () => me,
+    async demoLogin(clientId) {
+      const c = db.clients.find((x) => x.id === clientId);
+      me = c ? { email: 'cliente@demo', role: 'client', clientId: c.id, clientName: c.name } : { email: 'admin@demo', role: 'admin' };
+    },
+    signOut: async () => { me = null; },
+    clients: async () => db.clients.filter((c) => mine(c.id)),
+    periods: async (clientId) => (mine(clientId) ? db.periods.filter((p) => p.client_id === clientId && (me.role === 'admin' || p.published)) : []),
+    async periodData(id) {
+      const p = db.periods.find((x) => x.id === id);
+      return p && mine(p.client_id) ? p.data : { summary: [], items: [], sales: [] };
+    },
+    async setDesc(id, v) { for (const p of db.periods) for (const r of p.data.summary) if (r.id === id) r.desc_retornos = v; },
+    async setPublished(id, v) { db.periods.find((p) => p.id === id).published = v; },
+    async deletePeriod(id) { db.periods = db.periods.filter((p) => p.id !== id); },
+    async importPeriod(clientId, d) {
+      db.periods = db.periods.filter((p) => !(p.client_id === clientId && p.label === d.label));
+      db.periods.unshift({ id: 'p' + seq++, client_id: clientId, label: d.label, start_date: d.start, end_date: d.end, published: true,
+        data: { summary: d.summary.map((r) => ({ ...r, id: seq++ })), items: d.items, sales: d.sales } });
+    },
+    async addClient(name) { db.clients.push({ id: 'c' + seq++, name }); },
+    invites: async () => db.invites,
+    async addInvite(clientId, code) { db.invites.unshift({ code, client_id: clientId, role: 'client', used_at: null }); },
+    users: async () => [{ email: 'admin@demo', role: 'admin', client_id: null }],
+  };
+}
+
+/* ---------- Estado e telas ---------- */
+let api, me = null;
+const st = { tab: 'painel', clientId: null, periodId: null, clients: [], periods: [], data: null, person: '', signup: false, msg: null, parsed: null };
+
+function flash(kind, textMsg) { st.msg = { kind, text: textMsg }; }
+function msgHtml() { if (!st.msg) return ''; const h = `<div class="msg ${st.msg.kind}">${esc(st.msg.text)}</div>`; st.msg = null; return h; }
+function shell(inner) {
+  const who = me ? `<div class="who">${me.role === 'admin' ? 'Administrador' : esc(me.clientName || '')} · ${esc(me.email)} <button class="ghost" onclick="logout()">Sair</button></div>` : '';
+  return `<header><div class="brand">MASTER <span>Consultoria</span></div>${who}</header>` +
+    (api && api.demo ? '<div class="msg info" style="margin:0;border-radius:0;text-align:center">Modo demonstração: rodando só neste computador, sem banco de dados e sem senha real.</div>' : '') +
+    `<main>${inner}</main>`;
+}
+
+async function boot() {
+  try {
+    if (CFG.supabaseUrl && CFG.supabaseKey) api = supaApi();
+    else {
+      const r = await fetch('dados-demo/demo.json', { cache: 'no-store' });
+      if (!r.ok) throw new Error('Sistema ainda não configurado.');
+      api = demoApi(await r.json());
+    }
+    me = await api.session();
+    await enter();
+  } catch (e) { $('#app').innerHTML = shell(`<div class="card"><div class="msg err">${esc(e.message)}</div></div>`); }
+}
+
+async function enter() {
+  if (!me) return renderLogin();
+  if (!me.role) { $('#app').innerHTML = shell('<div class="card">Seu usuário ainda não está ligado a nenhum cliente. Fale com a Master Consultoria.</div>'); return; }
+  st.clients = await api.clients();
+  st.clientId = me.role === 'admin' ? (st.clients[0] ? st.clients[0].id : null) : me.clientId;
+  st.tab = 'painel';
+  await loadClient();
+}
+async function loadClient() {
+  st.periods = st.clientId ? await api.periods(st.clientId) : [];
+  st.periodId = st.periods[0] ? st.periods[0].id : null;
+  await loadPeriod();
+}
+async function loadPeriod() {
+  st.data = st.periodId ? await api.periodData(st.periodId) : null;
+  st.person = '';
+  await render();
+}
+
+function renderLogin() {
+  let body;
+  if (api.demo) {
+    body = `<h2>Entrar (demonstração)</h2><p class="mute">Escolha com que acesso quer ver o sistema.</p>
+      <button onclick="demoIn('')">Master Consultoria (administrador)</button>` +
+      api.demoClients().map((c) => `<button class="light" onclick="demoIn('${esc(c.id)}')">Cliente: ${esc(c.name)}</button>`).join('');
+  } else if (st.signup) {
+    body = `<h2>Primeiro acesso</h2>
+      <label>E-mail</label><input id="em" type="email" autocomplete="username">
+      <label>Crie sua senha (mínimo 8 caracteres)</label><input id="pw" type="password" autocomplete="new-password">
+      <label>Código de convite</label><input id="cd" type="text" autocomplete="off">
+      <button onclick="doSignup()">Criar acesso</button>
+      <button class="link" onclick="st.signup=false;renderLogin()">Já tenho acesso</button>`;
+  } else {
+    body = `<h2>Entrar</h2>
+      <label>E-mail</label><input id="em" type="email" autocomplete="username">
+      <label>Senha</label><input id="pw" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin()">
+      <button onclick="doLogin()">Entrar</button>
+      <button class="link" onclick="st.signup=true;renderLogin()">Primeiro acesso? Tenho um código de convite</button>`;
+  }
+  $('#app').innerHTML = shell(`<div class="card login">${msgHtml()}${body}</div>`);
+}
+async function demoIn(id) { await api.demoLogin(id); me = await api.session(); await enter(); }
+async function doLogin() {
+  try { await api.signIn($('#em').value.trim(), $('#pw').value); me = await api.session(); await enter(); }
+  catch (e) { flash('err', e.message); renderLogin(); }
+}
+async function doSignup() {
+  try {
+    if ($('#pw').value.length < 8) throw new Error('A senha precisa ter pelo menos 8 caracteres.');
+    const logged = await api.signUp($('#em').value.trim(), $('#pw').value, $('#cd').value);
+    if (logged) { me = await api.session(); return enter(); }
+    st.signup = false;
+    flash('ok', 'Acesso criado. Confirme pelo link enviado ao seu e-mail e depois entre com sua senha.');
+  } catch (e) { flash('err', e.message); }
+  renderLogin();
+}
+async function logout() { await api.signOut(); me = null; renderLogin(); }
+
+async function render() {
+  const admin = me.role === 'admin';
+  let top = '';
+  if (admin) {
+    top += `<div class="tabs">${[['painel', 'Painel'], ['importar', 'Importar período'], ['acessos', 'Clientes e acessos']]
+      .map(([k, l]) => `<button class="${st.tab === k ? 'on' : ''}" onclick="st.tab='${k}';render()">${l}</button>`).join('')}</div>`;
+  }
+  let body = '';
+  if (st.tab === 'painel') body = panelHtml(admin);
+  else if (st.tab === 'importar') body = importHtml();
+  else body = await accessHtml();
+  $('#app').innerHTML = shell(top + msgHtml() + body);
+}
+
+function pickers(admin) {
+  const cs = admin ? `<label>Cliente <select onchange="st.clientId=this.value;loadClient()">${st.clients.map((c) => `<option value="${esc(c.id)}" ${c.id === st.clientId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : '';
+  const ps = st.periods.length ? `<label>Período <select onchange="st.periodId=this.value;loadPeriod()">${st.periods.map((p) => `<option value="${esc(p.id)}" ${p.id === st.periodId ? 'selected' : ''}>${esc(p.label)}${p.published ? '' : ' (oculto)'}</option>`).join('')}</select></label>` : '';
+  return `<div class="row">${cs}${ps}</div>`;
+}
+
+function panelHtml(admin) {
+  if (admin && !st.clients.length) return '<div class="card">Nenhum cliente cadastrado. Use a aba "Clientes e acessos".</div>';
+  if (!st.data) return pickers(admin) + '<div class="card">Ainda não há períodos publicados para este cliente.</div>';
+  const { summary, items, sales } = st.data;
+  const period = st.periods.find((p) => p.id === st.periodId);
+  const tot = (r) => Number(r.produtos) + Number(r.servicos) + Number(r.cambios) - Number(r.desc_retornos);
+  const fat = sum(sales, (s) => s.total_sale), custo = sum(sales, (s) => s.total_cost), com = sum(summary, tot);
+
+  let h = pickers(admin);
+  if (admin) h += `<div class="row"><span class="tag ${period.published ? '' : 'off'}">${period.published ? 'Visível para o cliente' : 'Oculto do cliente'}</span>
+    <button class="light" onclick="togglePub()">${period.published ? 'Ocultar do cliente' : 'Publicar para o cliente'}</button>
+    <button class="danger" onclick="delPeriod()">Excluir período</button></div>`;
+
+  h += `<div class="kpis">
+    <div class="kpi"><div class="l">Faturamento</div><div class="v">${brl(fat)}</div><div class="s">${sales.length} linhas de venda</div></div>
+    <div class="kpi"><div class="l">Custo</div><div class="v">${brl(custo)}</div><div class="s">${pct(custo / fat)} do faturamento</div></div>
+    <div class="kpi"><div class="l">Margem bruta</div><div class="v">${brl(fat - custo)}</div><div class="s">${pct((fat - custo) / fat)} do faturamento</div></div>
+    <div class="kpi"><div class="l">Comissão total</div><div class="v">${brl(com)}</div><div class="s">${pct(com / fat)} do faturamento</div></div></div>`;
+
+  h += `<div class="card"><h2>Comissão por pessoa</h2><div class="scroll"><table><thead><tr><th>Pessoa</th><th>Produtos</th><th>Serviços</th><th>Câmbios</th><th>Desc. retornos</th><th>Total</th></tr></thead><tbody>` +
+    summary.map((r) => `<tr><td>${esc(r.person)}<span class="tag ${r.kind === 'balcao' ? 'off' : ''}">${r.kind === 'balcao' ? 'Balcão' : 'Lubrificador'}</span></td>
+      <td>${brl(r.produtos)}</td><td>${brl(r.servicos)}</td><td>${brl(r.cambios)}</td>
+      <td>${admin ? `<input class="num" type="number" step="0.01" min="0" value="${Number(r.desc_retornos)}" onchange="saveDesc(${Number(r.id)}, this.value)">` : brl(r.desc_retornos)}</td>
+      <td><b>${brl(tot(r))}</b></td></tr>`).join('') +
+    `</tbody><tfoot><tr><td>Total</td><td>${brl(sum(summary, (r) => r.produtos))}</td><td>${brl(sum(summary, (r) => r.servicos))}</td><td>${brl(sum(summary, (r) => r.cambios))}</td><td>${brl(sum(summary, (r) => r.desc_retornos))}</td><td>${brl(com)}</td></tr></tfoot></table></div>` +
+    (admin ? '<p class="mute">Desc. retornos é digitado por você; o total recalcula ao sair do campo.</p>' : '') + '</div>';
+
+  const sellers = [...new Set(sales.map((s) => s.seller))].map((n) => {
+    const rows = sales.filter((s) => s.seller === n);
+    return { n, itens: rows.length, venda: sum(rows, (s) => s.total_sale), custo: sum(rows, (s) => s.total_cost) };
+  }).sort((a, b) => b.venda - a.venda);
+  h += `<div class="card"><h2>Vendas por vendedor</h2><div class="scroll"><table><thead><tr><th>Vendedor</th><th>Itens</th><th>Venda</th><th>Custo</th><th>Margem</th><th>Margem %</th><th class="t">Participação</th></tr></thead><tbody>` +
+    sellers.map((s) => `<tr><td>${esc(s.n)}</td><td>${s.itens}</td><td>${brl(s.venda)}</td><td>${brl(s.custo)}</td><td>${brl(s.venda - s.custo)}</td><td>${pct((s.venda - s.custo) / s.venda)}</td>
+      <td class="t"><div class="bar"><i style="width:${fat ? Math.round((s.venda / fat) * 100) : 0}%"></i></div><span class="mute">${pct(s.venda / fat)}</span></td></tr>`).join('') +
+    `</tbody><tfoot><tr><td>Total</td><td>${sales.length}</td><td>${brl(fat)}</td><td>${brl(custo)}</td><td>${brl(fat - custo)}</td><td>${pct((fat - custo) / fat)}</td><td></td></tr></tfoot></table></div></div>`;
+
+  const people = [...new Set(items.map((i) => i.person))];
+  const det = items.filter((i) => Number(i.qty) > 0 && (!st.person || i.person === st.person));
+  h += `<div class="card"><h2>Detalhe da comissão</h2><div class="row"><label>Pessoa <select onchange="st.person=this.value;render()"><option value="">Todas</option>${people.map((p) => `<option ${p === st.person ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></label></div>
+    <div class="scroll"><table><thead><tr><th>Bloco</th><th class="t">Item</th><th class="t">Pessoa</th><th>Qtd.</th><th>Lubrificador</th><th>Balcão</th></tr></thead><tbody>` +
+    (det.map((i) => `<tr><td>${esc(i.section)}</td><td class="t">${esc(i.code)} · ${esc(i.description)}</td><td class="t">${esc(i.person)}</td><td>${num(i.qty)}</td><td>${brl(i.lub_value)}</td><td>${brl(i.balcao_value)}</td></tr>`).join('') || '<tr><td colspan="6" class="t">Nenhum item com comissão.</td></tr>') +
+    `</tbody><tfoot><tr><td colspan="3">Total</td><td>${num(sum(det, (i) => i.qty))}</td><td>${brl(sum(det, (i) => i.lub_value))}</td><td>${brl(sum(det, (i) => i.balcao_value))}</td></tr></tfoot></table></div></div>`;
+
+  const byCode = {};
+  for (const s of sales) {
+    const k = byCode[s.code] || (byCode[s.code] = { code: s.code, d: s.description, q: 0, v: 0, c: 0 });
+    k.q += Number(s.qty); k.v += Number(s.total_sale); k.c += Number(s.total_cost);
+  }
+  const top = Object.values(byCode).sort((a, b) => b.v - a.v).slice(0, 15);
+  h += `<div class="card"><h2>15 itens mais vendidos</h2><div class="scroll"><table><thead><tr><th class="t">Item</th><th>Qtd.</th><th>Venda</th><th>Custo</th><th>Margem</th></tr></thead><tbody>` +
+    top.map((t) => `<tr><td class="t">${esc(t.code)} · ${esc(t.d)}</td><td>${num(t.q)}</td><td>${brl(t.v)}</td><td>${brl(t.c)}</td><td>${brl(t.v - t.c)}</td></tr>`).join('') + '</tbody></table></div></div>';
+  return h;
+}
+
+async function saveDesc(id, v) {
+  const n = Math.max(0, Number(v) || 0);
+  try { await api.setDesc(id, n); st.data.summary.find((r) => r.id === id).desc_retornos = n; } catch (e) { flash('err', e.message); }
+  await render();
+}
+async function togglePub() {
+  const p = st.periods.find((x) => x.id === st.periodId);
+  try { await api.setPublished(p.id, !p.published); p.published = !p.published; } catch (e) { flash('err', e.message); }
+  await render();
+}
+async function delPeriod() {
+  const p = st.periods.find((x) => x.id === st.periodId);
+  if (!confirm(`Excluir o período ${p.label}? Isso não pode ser desfeito.`)) return;
+  try { await api.deletePeriod(p.id); } catch (e) { flash('err', e.message); }
+  await loadClient();
+}
+
+function importHtml() {
+  const c = st.clients.find((x) => x.id === st.clientId);
+  let h = `<div class="card"><h2>Importar período</h2>
+    <p class="mute">Enquanto a integração por API com o sistema de cada cliente não estiver ligada, o período entra pela planilha de comissão já calculada (.xlsm ou .xlsx).</p>
+    <div class="row"><label>Cliente <select onchange="st.clientId=this.value;st.parsed=null;loadClient()">${st.clients.map((x) => `<option value="${esc(x.id)}" ${x.id === st.clientId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <input type="file" accept=".xlsm,.xlsx" onchange="readFile(this.files[0])"></div>`;
+  if (st.parsed && c) {
+    const d = st.parsed;
+    const t = sum(d.summary, (r) => r.produtos + r.servicos + r.cambios - r.desc_retornos);
+    h += `<div class="msg ok">Planilha lida: período <b>${esc(d.label)}</b>, ${d.summary.length} pessoas, ${d.sales.length} linhas de venda, comissão total ${brl(t)}.</div>
+      <div class="scroll"><table><thead><tr><th>Pessoa</th><th>Produtos</th><th>Serviços</th><th>Câmbios</th><th>Desc. retornos</th></tr></thead><tbody>` +
+      d.summary.map((r) => `<tr><td>${esc(r.person)}</td><td>${brl(r.produtos)}</td><td>${brl(r.servicos)}</td><td>${brl(r.cambios)}</td><td>${brl(r.desc_retornos)}</td></tr>`).join('') +
+      `</tbody></table></div><p><button onclick="doImport()">Publicar para ${esc(c.name)}</button></p>
+      <p class="mute">Se já existir um período com a mesma data para este cliente, ele é substituído.</p>`;
+  }
+  return h + '</div>';
+}
+async function readFile(f) {
+  if (!f) return;
+  try { st.parsed = parseWorkbook(XLSX, XLSX.read(await f.arrayBuffer(), { type: 'array' })); }
+  catch (e) { st.parsed = null; flash('err', e.message); }
+  await render();
+}
+async function doImport() {
+  try { await api.importPeriod(st.clientId, st.parsed); st.parsed = null; st.tab = 'painel'; flash('ok', 'Período publicado.'); await loadClient(); }
+  catch (e) { flash('err', e.message); await render(); }
+}
+
+async function accessHtml() {
+  const [inv, users] = await Promise.all([api.invites(), api.users()]);
+  const cname = (id) => (st.clients.find((c) => c.id === id) || {}).name || '-';
+  return `<div class="card"><h2>Clientes</h2><div class="row"><input id="nc" type="text" placeholder="Nome do novo cliente"><button onclick="addClient()">Cadastrar cliente</button></div>
+      <div class="scroll"><table><thead><tr><th>Cliente</th><th>Acesso</th></tr></thead><tbody>${st.clients.map((c) => `<tr><td>${esc(c.name)}</td><td><button class="light" onclick="newInvite('${esc(c.id)}')">Gerar código de convite</button></td></tr>`).join('')}</tbody></table></div>
+      <p class="mute">Envie o código ao cliente. No primeiro acesso ele informa o e-mail, cria a própria senha e digita o código. Cada código vale uma única vez e só dá acesso aos dados daquele cliente.</p></div>
+    <div class="card"><h2>Códigos de convite</h2><div class="scroll"><table><thead><tr><th>Código</th><th class="t">Cliente</th><th class="t">Situação</th></tr></thead><tbody>${inv.map((i) => `<tr><td><code>${esc(i.code)}</code></td><td class="t">${esc(i.role === 'admin' ? 'Administrador' : cname(i.client_id))}</td><td class="t">${i.used_at ? 'Utilizado' : 'Disponível'}</td></tr>`).join('') || '<tr><td colspan="3" class="t">Nenhum código gerado.</td></tr>'}</tbody></table></div></div>
+    <div class="card"><h2>Usuários com acesso</h2><div class="scroll"><table><thead><tr><th>E-mail</th><th class="t">Perfil</th><th class="t">Cliente</th></tr></thead><tbody>${users.map((u) => `<tr><td>${esc(u.email)}</td><td class="t">${u.role === 'admin' ? 'Administrador' : 'Cliente'}</td><td class="t">${esc(u.role === 'admin' ? 'Todos' : cname(u.client_id))}</td></tr>`).join('')}</tbody></table></div></div>`;
+}
+async function addClient() {
+  const n = $('#nc').value.trim();
+  if (!n) return;
+  try { await api.addClient(n); st.clients = await api.clients(); if (!st.clientId) st.clientId = st.clients[0].id; flash('ok', 'Cliente cadastrado.'); }
+  catch (e) { flash('err', e.message); }
+  await render();
+}
+async function newInvite(clientId) {
+  const abc = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const code = Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => abc[b % abc.length]).join('').replace(/(.{4})(?=.)/g, '$1-');
+  try { await api.addInvite(clientId, code); flash('ok', 'Código gerado: ' + code); } catch (e) { flash('err', e.message); }
+  await render();
+}
+
+boot();
+</script>
+</body>
+</html>
